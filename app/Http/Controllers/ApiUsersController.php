@@ -1560,7 +1560,7 @@ class ApiUsersController extends Controller
     }
 
 
-    public function company_credit_transaction($operation = 'sub', $value)
+    public function company_credit_transaction($operation = 'sub', $value = 1)
     {
         // Check user type
         if (\Auth::user()->type == 'Admin' || \Auth::user()->type == 'owner' || \Auth::user()->type == 'super admin' || \Auth::user()->type == 'Agents' || \Auth::user()->type == 'Agent' || \Auth::user()->hasRole('Agent') || $this->isManagement()) {
