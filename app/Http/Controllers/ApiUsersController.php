@@ -1351,6 +1351,9 @@ class ApiUsersController extends Controller
 
         // Set cURL options
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        // Never let a slow SMS relay hold up a deposit reply.
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 10);
 
         // Execute cURL session and get the response
         $response = curl_exec($ch);
@@ -1560,7 +1563,7 @@ class ApiUsersController extends Controller
     public function company_credit_transaction($operation = 'sub', $value)
     {
         // Check user type
-        if (\Auth::user()->type == 'Admin' || \Auth::user()->type == 'owner' || \Auth::user()->type == 'super admin' || \Auth::user()->type == 'Agents') {
+        if (\Auth::user()->type == 'Admin' || \Auth::user()->type == 'owner' || \Auth::user()->type == 'super admin' || \Auth::user()->type == 'Agents' || \Auth::user()->type == 'Agent' || \Auth::user()->hasRole('Agent') || $this->isManagement()) {
             // Get the current credit value
             $currentCredit = CompanyInfo::where('id', \Auth::user()->comp_id)->value('transactional_credit');
 
@@ -1599,7 +1602,7 @@ class ApiUsersController extends Controller
     public function company_sms_transaction($operation, $value)
     {
         // Check user type
-        if (\Auth::user()->type == 'Admin' || \Auth::user()->type == 'owner' || \Auth::user()->type == 'super admin' || \Auth::user()->type == 'Agents') {
+        if (\Auth::user()->type == 'Admin' || \Auth::user()->type == 'owner' || \Auth::user()->type == 'super admin' || \Auth::user()->type == 'Agents' || \Auth::user()->type == 'Agent' || \Auth::user()->hasRole('Agent') || $this->isManagement()) {
             // Get the current credit value
             $currentCredit = CompanyInfo::where('id', \Auth::user()->comp_id)->value('sms_credit');
 
@@ -2604,7 +2607,10 @@ class ApiUsersController extends Controller
                 if ($is_transaction_enabled) {
     
                     $credittrans2 = $this->company_credit_transaction('sub', 1);
-                    if ($credittrans2) {
+                    if (!$credittrans2) {
+                    return response()->json(['balance' => 'ERROR', 'message' => 'Transaction credit could not be charged for this user. Please contact the administrator.']);
+                }
+                if ($credittrans2) {
     
                         $randomCode = \Str::random(8);
                         $myid = \Str::random(30);
@@ -2674,6 +2680,10 @@ class ApiUsersController extends Controller
 
                         if ($is_sms_enabled) {
                             $credittrans = $this->company_sms_transaction('sub', 1);
+                            if (!$credittrans) {
+                                // Deposit is already saved; SMS credit could not be charged, so skip the SMS.
+                                return response()->json(['balance' => $totalbalance, 'message' => $themessage2, 'message2' => $themessage]);
+                            }
                             if ($credittrans) {
                                 try {
                                     //$theusername,$thepass,$thesenderid,$themessage,$thenumbersent
@@ -2689,7 +2699,8 @@ class ApiUsersController extends Controller
                                     }
                                 } catch (\Throwable $th) {
                                     //throw $th;
-                                    return $th->getMessage();
+                                    \Log::error('Deposit SMS failed: ' . $th->getMessage());
+                                    return response()->json(['balance' => $totalbalance, 'message' => $themessage2, 'message2' => $themessage]);
                                 }
                             }
                         } else {
@@ -2701,14 +2712,14 @@ class ApiUsersController extends Controller
 
                         return $totalbalance;
                     } else {
-                        return 'ERROR';
+                        return response()->json(['balance' => 'ERROR', 'message' => 'The deposit could not be saved. Please try again.']);
                     }
                 }
             } else {
-                return "No Credit Balance for Transaction.";
+                return response()->json(['balance' => 'ERROR', 'message' => 'No transaction credit left for this company. Please top up the transaction credit, then try again.']);
             }
         } else {
-            return 403;
+            return response()->json(['balance' => 'ERROR', 'message' => 'This user is not allowed to make deposits.']);
         }
     }
 
@@ -2732,6 +2743,9 @@ class ApiUsersController extends Controller
 
             if ($is_transaction_enabled) {
                 $credittrans2 = $this->company_credit_transaction('sub', 1);
+                if (!$credittrans2) {
+                    return response()->json(['balance' => 'ERROR', 'message' => 'Transaction credit could not be charged for this user. Please contact the administrator.']);
+                }
                 if ($credittrans2) {
 
 
@@ -2809,6 +2823,10 @@ class ApiUsersController extends Controller
 
                         if ($is_sms_enabled) {
                             $credittrans = $this->company_sms_transaction('sub', 1);
+                            if (!$credittrans) {
+                                // Deposit is already saved; SMS credit could not be charged, so skip the SMS.
+                                return response()->json(['balance' => $totalbalance, 'message' => $themessage2, 'message2' => $themessage]);
+                            }
                             if ($credittrans) {
                                 try {
                                     //$theusername,$thepass,$thesenderid,$themessage,$thenumbersent
@@ -2824,21 +2842,22 @@ class ApiUsersController extends Controller
                                     }
                                 } catch (\Throwable $th) {
                                     //throw $th;
-                                    return $th->getMessage();
+                                    \Log::error('Deposit SMS failed: ' . $th->getMessage());
+                                    return response()->json(['balance' => $totalbalance, 'message' => $themessage2, 'message2' => $themessage]);
                                 }
                             }
                         } else {
                             return response()->json(['balance' => $totalbalance, 'message' => $themessage2, 'message2' => $themessage]);
                         }
                     } else {
-                        return 'ERROR';
+                        return response()->json(['balance' => 'ERROR', 'message' => 'The deposit could not be saved. Please try again.']);
                     }
                 }
             } else {
-                return "No Credit Balance for Transaction.";
+                return response()->json(['balance' => 'ERROR', 'message' => 'No transaction credit left for this company. Please top up the transaction credit, then try again.']);
             }
         } else {
-            return 403;
+            return response()->json(['balance' => 'ERROR', 'message' => 'This user is not allowed to make deposits.']);
         }
     }
 
